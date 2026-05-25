@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Photo Reorder → Rename</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/UTIF.js/3.1.0/UTIF.min.js"></script>
+<style>
+  :root {
+    --bg:        #14161a;
+    --panel:     #1c1f24;
+    --panel-2:   #23272e;
+    --border:    #2c313a;
+    --text:      #e8eaed;
+    --text-dim:  #9aa3af;
+    --accent:    #f59e0b;     /* amber */
+    --accent-2:  #fcd34d;
+    --good:      #4ade80;
+    --bad:       #f87171;
+    --mono:      'IBM Plex Mono', ui-monospace, Menlo, monospace;
+    --sans:      'IBM Plex Sans', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--sans); }
+  body { min-height: 100vh; padding: 32px 28px 80px; }
+  header {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 18px;
+    margin-bottom: 24px;
+    display: flex; align-items: baseline; justify-content: space-between; gap: 24px; flex-wrap: wrap;
+  }
+  header h1 {
+    margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em;
+  }
+  header h1 .dot { color: var(--accent); }
+  header .sub { color: var(--text-dim); font-size: 13px; font-family: var(--mono); }
+
+  .grid { display: grid; gap: 20px; grid-template-columns: 1fr; }
+  @media (min-width: 1100px) { .grid { grid-template-columns: 1fr 380px; } }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 18px;
+  }
+  .panel h2 {
+    margin: 0 0 12px;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    font-weight: 600;
+  }
+
+  /* Drop zone */
+  .dropzone {
+    border: 1.5px dashed var(--border);
+    border-radius: 6px;
+    padding: 28px;
+    text-align: center;
+    transition: all 0.15s ease;
+    cursor: pointer;
+    background: var(--panel);
+  }
+  .dropzone.dragging {
+    border-color: var(--accent);
+    background: rgba(245, 158, 11, 0.05);
+  }
+  .dropzone .big { font-size: 15px; margin-bottom: 6px; }
+  .dropzone .sm  { font-size: 12px; color: var(--text-dim); font-family: var(--mono); }
+  .dropzone.compact { padding: 14px; }
+
+  /* Settings */
+  .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px 18px; align-items: end; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label {
+    font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--text-dim); font-weight: 600;
+  }
+  .field input[type="text"], .field input[type="number"], .field select {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 10px;
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 13px;
+    width: 100%;
+  }
+  .field input:focus, .field select:focus { outline: none; border-color: var(--accent); }
+  .checkrow { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .checkrow input { accent-color: var(--accent); width: 16px; height: 16px; }
+
+  /* Tile grid */
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 14px;
+    margin-top: 4px;
+  }
+  .tile {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    cursor: grab;
+    transition: transform 0.1s ease, border-color 0.1s ease;
+    position: relative;
+  }
+  .tile:hover { border-color: var(--accent); }
+  .tile.sortable-ghost { opacity: 0.3; }
+  .tile.sortable-chosen { cursor: grabbing; }
+  .tile .thumb {
+    width: 100%; aspect-ratio: 4/3; background: #0a0b0d;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden;
+    position: relative;
+  }
+  .tile .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .tile .thumb .placeholder {
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    color: var(--text-dim); font-family: var(--mono); font-size: 10px;
+    text-align: center; padding: 8px;
+  }
+  .tile .thumb .placeholder .ext {
+    font-size: 13px; font-weight: 600; color: var(--accent); letter-spacing: 0.05em;
+  }
+  .tile .thumb .spinner {
+    width: 22px; height: 22px; border: 2px solid var(--border);
+    border-top-color: var(--accent); border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .tile .meta { padding: 8px 10px 10px; }
+  .tile .num {
+    font-family: var(--mono); font-size: 11px; color: var(--accent); font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+  .tile .old {
+    font-family: var(--mono); font-size: 11px; color: var(--text-dim);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    margin-top: 2px;
+  }
+  .tile .new {
+    font-family: var(--mono); font-size: 11px; color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    margin-top: 4px; font-weight: 500;
+  }
+  .tile .arrow { color: var(--text-dim); font-size: 10px; }
+  .tile .remove {
+    position: absolute; top: 6px; right: 6px;
+    width: 22px; height: 22px; border-radius: 50%;
+    background: rgba(0,0,0,0.6); color: var(--text); border: none;
+    cursor: pointer; font-size: 14px; line-height: 1;
+    opacity: 0; transition: opacity 0.15s;
+  }
+  .tile:hover .remove { opacity: 1; }
+  .tile .remove:hover { background: var(--bad); }
+
+  /* Buttons */
+  .btn {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 9px 16px;
+    border-radius: 4px;
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.1s ease;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.primary { background: var(--accent); color: #14161a; border-color: var(--accent); font-weight: 600; }
+  .btn.primary:hover { background: var(--accent-2); color: #14161a; }
+  .btn.ghost { background: transparent; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* Output */
+  .script-box {
+    background: #0c0d10;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 14px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: var(--text);
+    max-height: 360px;
+    overflow: auto;
+    white-space: pre;
+    margin-bottom: 12px;
+  }
+  .script-box .c-cmt  { color: #6b7280; }
+  .script-box .c-kw   { color: #fcd34d; }
+  .script-box .c-str  { color: #86efac; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .status {
+    font-family: var(--mono); font-size: 11px; color: var(--text-dim);
+    margin-top: 12px; display: flex; gap: 16px; flex-wrap: wrap;
+  }
+  .status b { color: var(--text); font-weight: 600; }
+
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .empty-hint {
+    color: var(--text-dim); font-family: var(--mono); font-size: 12px;
+    text-align: center; padding: 40px 20px;
+  }
+
+  /* tabs for script format */
+  .tabs { display: flex; gap: 4px; margin-bottom: 10px; }
+  .tab {
+    background: transparent; border: 1px solid var(--border);
+    color: var(--text-dim); padding: 5px 12px; border-radius: 4px;
+    font-family: var(--mono); font-size: 11px; cursor: pointer;
+  }
+  .tab.active { color: var(--accent); border-color: var(--accent); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Photo Reorder<span class="dot"> · </span>Rename<span class="dot">.</span></h1>
+  <div class="sub">drop → drag → rename</div>
+</header>
+
+<div class="grid">
+  <!-- LEFT: dropzone, settings, tiles -->
+  <div>
+    <div class="dropzone" id="dropzone">
+      <div class="big">Drop image files here</div>
+      <div class="sm">or click to pick · multi-select supported · jpg, png, heic, tif, webp, etc.</div>
+      <input type="file" id="fileInput" multiple accept="image/*,.heic,.heif,.tif,.tiff" style="display:none">
+    </div>
+
+    <div class="panel" style="margin-top: 16px;">
+      <h2>Naming</h2>
+      <div class="settings">
+        <div class="field">
+          <label>Start at</label>
+          <input type="number" id="startAt" value="1" min="0">
+        </div>
+        <div class="field">
+          <label>Pad digits</label>
+          <input type="number" id="padding" value="3" min="1" max="6">
+        </div>
+        <div class="field">
+          <label>Prefix</label>
+          <input type="text" id="prefix" placeholder="(optional)">
+        </div>
+        <div class="field">
+          <label>Separator</label>
+          <input type="text" id="separator" value="_" maxlength="3">
+        </div>
+        <div class="field">
+          <label class="checkrow"><input type="checkbox" id="keepOriginal" checked> Keep original name</label>
+          <label class="checkrow"><input type="checkbox" id="lowerExt"> Lowercase ext</label>
+        </div>
+      </div>
+      <div class="toolbar">
+        <button class="btn" id="sortByName">Sort by name</button>
+        <button class="btn" id="sortByDate">Sort by date modified</button>
+        <button class="btn" id="reverse">Reverse</button>
+        <button class="btn" id="clear">Clear all</button>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top: 16px;">
+      <h2>Order <span style="color:var(--text-dim); font-weight:400; text-transform:none; letter-spacing:0; font-size:11px;">— drag tiles to reorder</span></h2>
+      <div class="tiles" id="tiles"></div>
+      <div class="empty-hint" id="emptyHint">no files yet</div>
+    </div>
+  </div>
+
+  <!-- RIGHT: output script -->
+  <div>
+    <div class="panel" style="position: sticky; top: 20px;">
+      <h2>Rename script</h2>
+      <div class="tabs">
+        <button class="tab active" data-fmt="ps1">PowerShell</button>
+        <button class="tab" data-fmt="bat">Batch</button>
+        <button class="tab" data-fmt="sh">Bash</button>
+      </div>
+      <div class="script-box" id="script">// drop images on the left to generate a rename script</div>
+      <div class="actions">
+        <button class="btn primary" id="copyBtn">Copy script</button>
+        <button class="btn" id="downloadBtn">Download</button>
+      </div>
+      <div class="status">
+        <span><b id="countFiles">0</b> files</span>
+        <span><b id="firstName">—</b> → <b id="lastName">—</b></span>
+      </div>
+      <div style="margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--text-dim); line-height: 1.55;">
+        <strong style="color:var(--text);">How to use:</strong> save the script next to your image folder, <code style="font-family:var(--mono);color:var(--accent);">cd</code> into that folder, then run it. Uses a two-pass rename (via temp names) so it's safe even if new names overlap existing ones.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ─── state ─────────────────────────────────────────────────────────
+  const state = {
+    files: [], // [{id, file, url, name, lastModified}]
+    fmt: 'ps1',
+  };
+  let idCounter = 0;
+
+  // ─── DOM ──────────────────────────────────────────────────────────
+  const $ = (s) => document.querySelector(s);
+  const dz = $('#dropzone');
+  const fileInput = $('#fileInput');
+  const tilesEl = $('#tiles');
+  const emptyHint = $('#emptyHint');
+  const scriptEl = $('#script');
+
+  // ─── file intake ───────────────────────────────────────────────────
+  dz.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', (e) => addFiles(e.target.files));
+  dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragging'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('dragging'));
+  dz.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dz.classList.remove('dragging');
+    addFiles(e.dataTransfer.files);
+  });
+
+  function addFiles(fileList) {
+    const incoming = Array.from(fileList);
+    for (const file of incoming) {
+      // dedupe by name + size + lastModified
+      const dup = state.files.some(f =>
+        f.file.name === file.name &&
+        f.file.size === file.size &&
+        f.file.lastModified === file.lastModified
+      );
+      if (dup) continue;
+      const entry = {
+        id: ++idCounter,
+        file,
+        thumbUrl: null,
+        thumbState: 'pending', // 'pending' | 'ready' | 'unsupported'
+        name: file.name,
+        lastModified: file.lastModified,
+      };
+      state.files.push(entry);
+      generateThumbnail(entry);
+    }
+    render();
+  }
+
+  async function generateThumbnail(entry) {
+    const name = entry.file.name.toLowerCase();
+    const ext = name.includes('.') ? name.split('.').pop() : '';
+    const NATIVE = new Set(['jpg','jpeg','png','gif','webp','bmp','avif','svg','ico']);
+    try {
+      if (NATIVE.has(ext)) {
+        entry.thumbUrl = URL.createObjectURL(entry.file);
+        entry.thumbState = 'ready';
+      } else if (ext === 'heic' || ext === 'heif') {
+        if (typeof heic2any !== 'function') throw new Error('heic2any not loaded');
+        const blob = await heic2any({ blob: entry.file, toType: 'image/jpeg', quality: 0.55 });
+        entry.thumbUrl = URL.createObjectURL(Array.isArray(blob) ? blob[0] : blob);
+        entry.thumbState = 'ready';
+      } else if (ext === 'tif' || ext === 'tiff') {
+        if (typeof UTIF === 'undefined') throw new Error('UTIF not loaded');
+        const buf = await entry.file.arrayBuffer();
+        const ifds = UTIF.decode(buf);
+        if (!ifds.length) throw new Error('no IFDs in TIFF');
+        UTIF.decodeImage(buf, ifds[0]);
+        const rgba = UTIF.toRGBA8(ifds[0]);
+        const w = ifds[0].width, h = ifds[0].height;
+        // downscale large scans to keep thumbnail data URL small
+        const MAX = 400;
+        const scale = Math.min(1, MAX / Math.max(w, h));
+        const dw = Math.max(1, Math.round(w * scale));
+        const dh = Math.max(1, Math.round(h * scale));
+        const full = document.createElement('canvas');
+        full.width = w; full.height = h;
+        const fctx = full.getContext('2d');
+        const imgData = fctx.createImageData(w, h);
+        imgData.data.set(rgba);
+        fctx.putImageData(imgData, 0, 0);
+        const small = document.createElement('canvas');
+        small.width = dw; small.height = dh;
+        small.getContext('2d').drawImage(full, 0, 0, dw, dh);
+        entry.thumbUrl = small.toDataURL('image/jpeg', 0.7);
+        entry.thumbState = 'ready';
+      } else {
+        // try browser native as a last resort (could be a format the browser handles)
+        entry.thumbUrl = URL.createObjectURL(entry.file);
+        entry.thumbState = 'ready';
+      }
+    } catch (err) {
+      console.warn('Thumbnail failed for', entry.name, err);
+      entry.thumbState = 'unsupported';
+    }
+    // update only this tile, no full re-render
+    updateTileThumb(entry);
+  }
+
+  function updateTileThumb(entry) {
+    const tile = tilesEl.querySelector(`.tile[data-id="${entry.id}"]`);
+    if (!tile) return;
+    const thumb = tile.querySelector('.thumb');
+    if (!thumb) return;
+    thumb.innerHTML = thumbInnerHtml(entry);
+  }
+
+  function thumbInnerHtml(entry) {
+    if (entry.thumbState === 'ready' && entry.thumbUrl) {
+      return `<img src="${entry.thumbUrl}" alt="" loading="lazy">`;
+    }
+    if (entry.thumbState === 'pending') {
+      return `<div class="placeholder"><div class="spinner"></div><div>decoding…</div></div>`;
+    }
+    const ext = entry.name.includes('.') ? entry.name.split('.').pop().toUpperCase() : 'FILE';
+    return `<div class="placeholder"><div class="ext">${escapeHtml(ext)}</div><div>preview n/a</div></div>`;
+  }
+
+  // ─── rendering ─────────────────────────────────────────────────────
+  function render() {
+    tilesEl.innerHTML = '';
+    emptyHint.style.display = state.files.length === 0 ? 'block' : 'none';
+
+    const renames = computeRenames();
+
+    state.files.forEach((f, i) => {
+      const tile = document.createElement('div');
+      tile.className = 'tile';
+      tile.dataset.id = f.id;
+      tile.innerHTML = `
+        <button class="remove" title="Remove">×</button>
+        <div class="thumb">${thumbInnerHtml(f)}</div>
+        <div class="meta">
+          <div class="num">${String(i + 1).padStart(2, '0')}</div>
+          <div class="old" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</div>
+          <div class="arrow">↓</div>
+          <div class="new" title="${escapeHtml(renames[i].newName)}">${escapeHtml(renames[i].newName)}</div>
+        </div>
+      `;
+      tile.querySelector('.remove').addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (f.thumbUrl && f.thumbUrl.startsWith('blob:')) URL.revokeObjectURL(f.thumbUrl);
+        state.files = state.files.filter(x => x.id !== f.id);
+        render();
+      });
+      tilesEl.appendChild(tile);
+    });
+
+    if (state.files.length > 0 && !tilesEl._sortable) {
+      tilesEl._sortable = new Sortable(tilesEl, {
+        animation: 150,
+        ghostClass: 'sortable-ghost',
+        chosenClass: 'sortable-chosen',
+        onEnd: () => {
+          const newOrder = [...tilesEl.children].map(el => Number(el.dataset.id));
+          state.files.sort((a, b) => newOrder.indexOf(a.id) - newOrder.indexOf(b.id));
+          render();
+        },
+      });
+    }
+
+    updateScript(renames);
+  }
+
+  // ─── rename computation ────────────────────────────────────────────
+  function computeRenames() {
+    const startAt   = parseInt($('#startAt').value, 10) || 0;
+    const padding   = Math.max(1, parseInt($('#padding').value, 10) || 3);
+    const prefix    = $('#prefix').value;
+    const separator = $('#separator').value;
+    const keepOrig  = $('#keepOriginal').checked;
+    const lowerExt  = $('#lowerExt').checked;
+
+    return state.files.map((f, i) => {
+      const idx = String(startAt + i).padStart(padding, '0');
+      const dot = f.name.lastIndexOf('.');
+      const baseRaw = dot >= 0 ? f.name.slice(0, dot) : f.name;
+      const extRaw  = dot >= 0 ? f.name.slice(dot)    : '';
+      const ext = lowerExt ? extRaw.toLowerCase() : extRaw;
+      const numbered = `${prefix}${idx}`;
+      const newName = keepOrig
+        ? `${numbered}${separator}${baseRaw}${ext}`
+        : `${numbered}${ext}`;
+      return { oldName: f.name, newName };
+    });
+  }
+
+  // ─── script generation ────────────────────────────────────────────
+  function updateScript(renames) {
+    $('#countFiles').textContent = renames.length;
+    $('#firstName').textContent = renames[0]?.newName ?? '—';
+    $('#lastName').textContent  = renames.at(-1)?.newName ?? '—';
+
+    if (renames.length === 0) {
+      scriptEl.innerHTML = '<span class="c-cmt">// drop images on the left to generate a rename script</span>';
+      return;
+    }
+
+    let raw = '';
+    if (state.fmt === 'ps1') raw = buildPowerShell(renames);
+    else if (state.fmt === 'bat') raw = buildBatch(renames);
+    else raw = buildBash(renames);
+
+    scriptEl.textContent = raw;
+    scriptEl._raw = raw;
+  }
+
+  function buildPowerShell(renames) {
+    const lines = [];
+    lines.push('# Photo reorder rename — generated ' + new Date().toISOString());
+    lines.push('# Run from the folder containing the images. Two-pass: temp names first, then final.');
+    lines.push('');
+    lines.push('$ErrorActionPreference = "Stop"');
+    lines.push('$pairs = @(');
+    renames.forEach((r, i) => {
+      lines.push(`  @{ old = ${psStr(r.oldName)}; new = ${psStr(r.newName)} }${i < renames.length - 1 ? ',' : ''}`);
+    });
+    lines.push(')');
+    lines.push('');
+    lines.push('# Pass 1: rename each to a unique temp name to avoid collisions');
+    lines.push('$tmpPrefix = "__rn_" + [guid]::NewGuid().ToString("N").Substring(0,8) + "_"');
+    lines.push('foreach ($p in $pairs) {');
+    lines.push('  Rename-Item -LiteralPath $p.old -NewName ($tmpPrefix + $p.new)');
+    lines.push('}');
+    lines.push('# Pass 2: rename temp → final');
+    lines.push('foreach ($p in $pairs) {');
+    lines.push('  Rename-Item -LiteralPath ($tmpPrefix + $p.new) -NewName $p.new');
+    lines.push('}');
+    lines.push('Write-Host ("Renamed " + $pairs.Count + " files.") -ForegroundColor Green');
+    return lines.join('\n');
+  }
+
+  function buildBatch(renames) {
+    const lines = [];
+    lines.push('@echo off');
+    lines.push('REM Photo reorder rename — generated ' + new Date().toISOString());
+    lines.push('REM Run from the folder containing the images.');
+    lines.push('setlocal');
+    lines.push('set "TMP_PFX=__rn_%RANDOM%%RANDOM%_"');
+    lines.push('');
+    lines.push('REM Pass 1: temp names');
+    renames.forEach(r => {
+      lines.push(`ren "${batEsc(r.oldName)}" "%TMP_PFX%${batEsc(r.newName)}"`);
+    });
+    lines.push('');
+    lines.push('REM Pass 2: temp -> final');
+    renames.forEach(r => {
+      lines.push(`ren "%TMP_PFX%${batEsc(r.newName)}" "${batEsc(r.newName)}"`);
+    });
+    lines.push('');
+    lines.push(`echo Renamed ${renames.length} files.`);
+    lines.push('endlocal');
+    return lines.join('\r\n');
+  }
+
+  function buildBash(renames) {
+    const lines = [];
+    lines.push('#!/usr/bin/env bash');
+    lines.push('# Photo reorder rename — generated ' + new Date().toISOString());
+    lines.push('# Run from the folder containing the images.');
+    lines.push('set -euo pipefail');
+    lines.push('TMP_PFX="__rn_$$_$(date +%s)_"');
+    lines.push('');
+    lines.push('# Pass 1: temp names');
+    renames.forEach(r => {
+      lines.push(`mv -- ${shStr(r.oldName)} "${shEsc(`\${TMP_PFX}`)}${shStrInner(r.newName)}"`);
+    });
+    lines.push('');
+    lines.push('# Pass 2: temp -> final');
+    renames.forEach(r => {
+      lines.push(`mv -- "${shEsc(`\${TMP_PFX}`)}${shStrInner(r.newName)}" ${shStr(r.newName)}`);
+    });
+    lines.push('');
+    lines.push(`echo "Renamed ${renames.length} files."`);
+    return lines.join('\n');
+  }
+
+  function psStr(s)        { return "'" + s.replace(/'/g, "''") + "'"; }
+  function batEsc(s)       { return s.replace(/[%]/g, '%%'); }
+  function shStr(s)        { return "'" + s.replace(/'/g, "'\\''") + "'"; }
+  function shStrInner(s)   { return s.replace(/(["\\$`])/g, '\\$1'); }
+  function shEsc(s)        { return s; }
+  function escapeHtml(s)   { return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+  // ─── controls ──────────────────────────────────────────────────────
+  ['startAt','padding','prefix','separator','keepOriginal','lowerExt'].forEach(id => {
+    $('#' + id).addEventListener('input', render);
+    $('#' + id).addEventListener('change', render);
+  });
+
+  $('#sortByName').addEventListener('click', () => {
+    state.files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+    render();
+  });
+  $('#sortByDate').addEventListener('click', () => {
+    state.files.sort((a, b) => a.lastModified - b.lastModified);
+    render();
+  });
+  $('#reverse').addEventListener('click', () => {
+    state.files.reverse();
+    render();
+  });
+  $('#clear').addEventListener('click', () => {
+    state.files.forEach(f => {
+      if (f.thumbUrl && f.thumbUrl.startsWith('blob:')) URL.revokeObjectURL(f.thumbUrl);
+    });
+    state.files = [];
+    render();
+  });
+
+  document.querySelectorAll('.tab').forEach(t => {
+    t.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+      t.classList.add('active');
+      state.fmt = t.dataset.fmt;
+      render();
+    });
+  });
+
+  $('#copyBtn').addEventListener('click', async () => {
+    const raw = scriptEl._raw;
+    if (!raw) return;
+    try {
+      await navigator.clipboard.writeText(raw);
+      const btn = $('#copyBtn');
+      const orig = btn.textContent;
+      btn.textContent = '✓ Copied';
+      setTimeout(() => btn.textContent = orig, 1400);
+    } catch (e) {
+      alert('Copy failed: ' + e.message);
+    }
+  });
+
+  $('#downloadBtn').addEventListener('click', () => {
+    const raw = scriptEl._raw;
+    if (!raw) return;
+    const ext = state.fmt === 'ps1' ? 'ps1' : state.fmt === 'bat' ? 'bat' : 'sh';
+    const blob = new Blob([raw], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `rename-photos.${ext}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  render();
+</script>
+</body>
+</html>
