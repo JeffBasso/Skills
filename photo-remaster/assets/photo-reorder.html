@@ -264,6 +264,7 @@
         </div>
       </div>
       <div class="toolbar">
+        <button class="btn" id="sortBySeq">Numbered first</button>
         <button class="btn" id="sortByName">Sort by name</button>
         <button class="btn" id="sortByDate">Sort by date modified</button>
         <button class="btn" id="reverse">Reverse</button>
@@ -297,7 +298,7 @@
         <span><b id="firstName">—</b> → <b id="lastName">—</b></span>
       </div>
       <div style="margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--text-dim); line-height: 1.55;">
-        <strong style="color:var(--text);">How to use:</strong> save the script next to your image folder, <code style="font-family:var(--mono);color:var(--accent);">cd</code> into that folder, then run it. Uses a two-pass rename (via temp names) so it's safe even if new names overlap existing ones.
+        <strong style="color:var(--text);">How to use:</strong> save the script next to your image folder, <code style="font-family:var(--mono);color:var(--accent);">cd</code> into that folder, then run it. Uses a two-pass rename (via temp names) so it's safe even if new names overlap existing ones. Re-importing already-numbered files keeps them in sequence (001, 002, ...) ahead of any new photos.
       </div>
     </div>
   </div>
@@ -330,6 +331,40 @@
     addFiles(e.dataTransfer.files);
   });
 
+  // ─── numbered-first ordering ──────────────────────
+  // A file counts as "already sequenced" when its name begins with the
+  // numbering pattern this tool produces: optional prefix, a short run of
+  // digits, then the separator (or the extension). On re-import this lets
+  // the tool restore the order from your last rename - 001, 002, 003 first,
+  // then any new files that do not follow that pattern.
+  function sequenceNumber(name) {
+    const prefix  = $('#prefix').value || '';
+    const sep     = $('#separator').value || '';
+    const padding = Math.max(1, parseInt($('#padding').value, 10) || 3);
+    let s = name;
+    if (prefix && s.startsWith(prefix)) s = s.slice(prefix.length);
+    const m = s.match(/^([0-9]+)/);
+    if (!m) return null;
+    const digits = m[1];
+    if (digits.length > padding + 2) return null;   // long run = camera name
+    const after = s.slice(digits.length);
+    const ok = (sep && after.startsWith(sep)) || after.startsWith('.') || after === '';
+    return ok ? parseInt(digits, 10) : null;
+  }
+
+  // Pull already-numbered files to the front in numeric order; every other
+  // file keeps its current relative order, listed after them.
+  function smartSort() {
+    const numbered = [], rest = [];
+    for (const f of state.files) {
+      const n = sequenceNumber(f.name);
+      if (n === null) rest.push(f);
+      else numbered.push({ f, n });
+    }
+    numbered.sort((a, b) => a.n - b.n);
+    state.files = [...numbered.map(x => x.f), ...rest];
+  }
+
   function addFiles(fileList) {
     const incoming = Array.from(fileList);
     for (const file of incoming) {
@@ -351,6 +386,7 @@
       state.files.push(entry);
       generateThumbnail(entry);
     }
+    smartSort();
     render();
   }
 
@@ -590,11 +626,48 @@
   function escapeHtml(s)   { return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
   // ─── controls ──────────────────────────────────────────────────────
-  ['startAt','padding','prefix','separator','keepOriginal','lowerExt'].forEach(id => {
-    $('#' + id).addEventListener('input', render);
-    $('#' + id).addEventListener('change', render);
+  // ─── persist naming settings between sessions ──────────────
+  const SETTINGS_KEY = 'photoReorder.settings.v1';
+  const SETTING_IDS = ['startAt','padding','prefix','separator','keepOriginal','lowerExt'];
+
+  function saveSettings() {
+    try {
+      const data = {};
+      for (const id of SETTING_IDS) {
+        const el = $('#' + id);
+        data[id] = el.type === 'checkbox' ? el.checked : el.value;
+      }
+      data.fmt = state.fmt;
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(data));
+    } catch (e) { /* storage unavailable - ignore */ }
+  }
+
+  function restoreSettings() {
+    try {
+      const data = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+      for (const id of SETTING_IDS) {
+        if (!(id in data)) continue;
+        const el = $('#' + id);
+        if (el.type === 'checkbox') el.checked = data[id];
+        else el.value = data[id];
+      }
+      if (data.fmt) {
+        state.fmt = data.fmt;
+        document.querySelectorAll('.tab').forEach(x =>
+          x.classList.toggle('active', x.dataset.fmt === data.fmt));
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  SETTING_IDS.forEach(id => {
+    $('#' + id).addEventListener('input',  () => { saveSettings(); render(); });
+    $('#' + id).addEventListener('change', () => { saveSettings(); render(); });
   });
 
+  $('#sortBySeq').addEventListener('click', () => {
+    smartSort();
+    render();
+  });
   $('#sortByName').addEventListener('click', () => {
     state.files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
     render();
@@ -620,6 +693,7 @@
       document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
       t.classList.add('active');
       state.fmt = t.dataset.fmt;
+      saveSettings();
       render();
     });
   });
@@ -651,6 +725,7 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
 
+  restoreSettings();
   render();
 </script>
 </body>
